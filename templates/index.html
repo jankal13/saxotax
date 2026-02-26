@@ -8,39 +8,60 @@
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { font-family: Arial, sans-serif; background: #f5f5f5; color: #333; }
         header { background: #1a237e; color: #fff; padding: 1rem; text-align: center; }
-        main { max-width: 700px; margin: 2rem auto; padding: 0 1rem; }
-        #upload-section { background: #fff; border-radius: 8px; padding: 2rem; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-        #upload-section h2 { margin-bottom: 1rem; }
+        main { max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+        section { background: #fff; border-radius: 8px; padding: 2rem; margin-bottom: 1rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        section h2 { margin-bottom: 1rem; }
         .upload-label { display: inline-block; padding: 0.75rem 1.5rem; background: #1a237e; color: #fff; border-radius: 4px; cursor: pointer; font-size: 1rem; }
         .upload-label:hover { background: #283593; }
         #pdf-upload { display: none; }
-        #progress-section { background: #fff; border-radius: 8px; padding: 2rem; margin-top: 1rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+        .config-grid label { display: flex; flex-direction: column; font-size: 0.9rem; color: #555; }
+        .config-grid input { margin-top: 0.25rem; padding: 0.4rem 0.6rem; border: 1px solid #ccc; border-radius: 4px; font-size: 1rem; }
         .progress-bar { background: #e0e0e0; border-radius: 4px; height: 24px; overflow: hidden; }
         #progress-fill { background: #1a237e; height: 100%; width: 0%; transition: width 0.3s; }
         #progress-text { display: block; text-align: center; margin-top: 0.5rem; font-weight: bold; }
         #status-text { text-align: center; margin-top: 0.5rem; color: #666; }
-        #loading-spinner { text-align: center; margin-top: 1rem; }
-        #loading-spinner p { font-style: italic; color: #666; }
-        #results { background: #fff; border-radius: 8px; padding: 2rem; margin-top: 1rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-        .summary { margin-bottom: 1rem; }
-        .summary span { font-weight: bold; }
+        #loading-spinner p { font-style: italic; color: #666; text-align: center; margin-top: 1rem; }
+        .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 1.5rem; }
+        .summary-item { background: #f9f9f9; border-radius: 4px; padding: 0.75rem 1rem; }
+        .summary-item .label { font-size: 0.85rem; color: #666; }
+        .summary-item .value { font-size: 1.1rem; font-weight: bold; margin-top: 0.2rem; }
         .gain { color: #2e7d32; }
         .loss { color: #c62828; }
-        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-        th, td { padding: 0.5rem; text-align: left; border-bottom: 1px solid #e0e0e0; }
-        th { background: #f5f5f5; }
+        .neutral { color: #333; }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.85rem; }
+        th, td { padding: 0.4rem 0.5rem; text-align: left; border-bottom: 1px solid #e0e0e0; }
+        th { background: #f5f5f5; font-size: 0.8rem; text-transform: uppercase; color: #555; }
+        tr:hover td { background: #fafafa; }
         .error-msg { color: #c62828; font-weight: bold; text-align: center; margin-top: 1rem; }
+        details { margin-top: 1rem; }
+        details summary { cursor: pointer; color: #1a237e; font-weight: bold; padding: 0.5rem 0; }
     </style>
 </head>
 <body>
     <header>
-        <h1>SaxoTax (Python Backend)</h1>
+        <h1>SaxoTax</h1>
+        <p style="margin-top:0.25rem;font-size:0.9rem;opacity:0.85;">Deutsche Steuerberechnung für Saxo Bank PDF-Kontoauszüge</p>
     </header>
 
     <main>
         <section id="upload-section">
-            <h2>Saxo Bank PDF hochladen</h2>
-            <label class="upload-label" for="pdf-upload">&#x2B06; PDF auswählen</label>
+            <h2>Konfiguration &amp; PDF hochladen</h2>
+            <div class="config-grid">
+                <label>Steuerjahr
+                    <input type="number" id="cfg-year" value="2025" min="2010" max="2099">
+                </label>
+                <label>Kirchensteuer (%)
+                    <input type="number" id="cfg-church" value="0" min="0" max="10" step="0.1">
+                </label>
+                <label>Freistellungsauftrag (€)
+                    <input type="number" id="cfg-fsa" value="1000" min="0">
+                </label>
+                <label>Verlustvortrag Vorjahr (€)
+                    <input type="number" id="cfg-prev-loss" value="0" min="0">
+                </label>
+            </div>
+            <label class="upload-label" for="pdf-upload">&#x2B06; PDF auswählen &amp; verarbeiten</label>
             <input type="file" id="pdf-upload" accept=".pdf">
         </section>
 
@@ -50,14 +71,11 @@
             </div>
             <span id="progress-text">0%</span>
             <div id="status-text"></div>
+            <div id="loading-spinner" style="display:none;"><p>PDF wird analysiert…</p></div>
         </section>
+
+        <section id="results" style="display:none;"></section>
     </main>
-
-    <div id="loading-spinner" style="display:none;">
-        <p>PDF wird analysiert...</p>
-    </div>
-
-    <div id="results" style="display:none;"></div>
 
     <script>
         document.getElementById("pdf-upload").addEventListener("change", async function (e) {
@@ -71,26 +89,28 @@
             const spinner = document.getElementById("loading-spinner");
             const resultsDiv = document.getElementById("results");
 
-            // Reset and show progress
             progressSection.style.display = "block";
             progressFill.style.width = "0%";
             progressText.textContent = "0%";
-            statusText.textContent = "Datei wird hochgeladen...";
+            statusText.textContent = "Datei wird hochgeladen…";
             spinner.style.display = "block";
             resultsDiv.style.display = "none";
             resultsDiv.innerHTML = "";
 
-            // Visual milestone: upload starting
             progressFill.style.width = "30%";
             progressText.textContent = "30%";
 
             const formData = new FormData();
             formData.append("file", file);
+            formData.append("year", document.getElementById("cfg-year").value);
+            formData.append("church", document.getElementById("cfg-church").value);
+            formData.append("fsa", document.getElementById("cfg-fsa").value);
+            formData.append("prev_loss", document.getElementById("cfg-prev-loss").value);
 
             try {
                 progressFill.style.width = "60%";
                 progressText.textContent = "60%";
-                statusText.textContent = "PDF wird verarbeitet...";
+                statusText.textContent = "PDF wird verarbeitet…";
 
                 const response = await fetch("/api/process", {
                     method: "POST",
@@ -110,19 +130,61 @@
                     return;
                 }
 
-                let html = '<h2>Ergebnisse</h2>';
-                html += '<div class="summary">';
-                html += '<p>Gewinne: <span class="gain">' + formatCurrency(data.total_gains) + "</span></p>";
-                html += '<p>Verluste: <span class="loss">' + formatCurrency(data.total_losses) + "</span></p>";
-                html += "<p>Netto: <span>" + formatCurrency(data.net_result) + "</span></p>";
-                html += "</div>";
+                const taxes = data.taxes || {};
+
+                let html = '<h2>Ergebnisse ' + escapeHtml(String(data.year)) + '</h2>';
+
+                html += '<div class="summary-grid">';
+                html += summaryItem("Optionen G/V", data.optionsPL, true);
+                html += summaryItem("Aktien G/V", data.stocksPL, true);
+                html += summaryItem("Gesamt G/V", data.totalPL, true);
+                html += summaryItem("Handelskosten", data.tradingCosts, false);
+                html += summaryItem("Freistellungsauftrag genutzt", taxes.fsaUsed, false);
+                html += summaryItem("Verlustvortrag genutzt", taxes.usedPrev, false);
+                html += summaryItem("Steuerpflichtige Basis", taxes.taxableBase, false);
+                html += summaryItem("Verlustvortrag (neu)", taxes.carryforward, false);
+                html += '</div>';
+
+                html += '<h3 style="margin:1rem 0 0.5rem">Steuerberechnung</h3>';
+                html += '<div class="summary-grid">';
+                html += summaryItem("Kapitalertragsteuer (25%)", taxes.kest, false);
+                html += summaryItem("Solidaritätszuschlag (5,5%)", taxes.soli, false);
+                html += summaryItem("Kirchensteuer", taxes.kist, false);
+                html += summaryItem("Steuerlast gesamt", taxes.totalTax, false);
+                html += '</div>';
 
                 if (data.transactions && data.transactions.length > 0) {
-                    html += "<table><thead><tr><th>Zeile</th><th>Beträge</th></tr></thead><tbody>";
+                    html += '<details><summary>Transaktionen (' + data.transactions.length + ')</summary>';
+                    html += '<table><thead><tr><th>Datum</th><th>Instrument</th><th>Typ</th><th>O/C</th><th>Qty</th><th>Kurs</th><th>Realisierter G/V</th><th>Kosten</th></tr></thead><tbody>';
                     data.transactions.forEach(function (t) {
-                        html += "<tr><td>" + escapeHtml(t.line) + "</td><td>" + t.amounts.map(formatCurrency).join(", ") + "</td></tr>";
+                        const pl = t.realizedPL || 0;
+                        const cls = pl > 0 ? "gain" : pl < 0 ? "loss" : "neutral";
+                        html += '<tr><td>' + escapeHtml(t.date) + '</td>'
+                            + '<td>' + escapeHtml(t.instrument) + '</td>'
+                            + '<td>' + escapeHtml(t.type) + '</td>'
+                            + '<td>' + escapeHtml(t.openClose) + '</td>'
+                            + '<td>' + t.qty + '</td>'
+                            + '<td>' + formatCurrency(t.price) + '</td>'
+                            + '<td class="' + cls + '">' + formatCurrency(pl) + '</td>'
+                            + '<td>' + formatCurrency(t.bookedCosts || 0) + '</td></tr>';
                     });
-                    html += "</tbody></table>";
+                    html += '</tbody></table></details>';
+                }
+
+                if (data.openPositions && data.openPositions.length > 0) {
+                    html += '<details><summary>Offene Positionen (' + data.openPositions.length + ')</summary>';
+                    html += '<table><thead><tr><th>Pos-ID</th><th>Instrument</th><th>Qty</th><th>Einstand</th><th>Aktuell</th><th>Unrealisierter G/V</th></tr></thead><tbody>';
+                    data.openPositions.forEach(function (p) {
+                        const upl = p.unrealPL || 0;
+                        const cls = upl > 0 ? "gain" : upl < 0 ? "loss" : "neutral";
+                        html += '<tr><td>' + escapeHtml(p.posId) + '</td>'
+                            + '<td>' + escapeHtml(p.instrument) + '</td>'
+                            + '<td>' + p.qty + '</td>'
+                            + '<td>' + formatCurrency(p.openPrice) + '</td>'
+                            + '<td>' + formatCurrency(p.currentPrice) + '</td>'
+                            + '<td class="' + cls + '">' + formatCurrency(upl) + '</td></tr>';
+                    });
+                    html += '</tbody></table></details>';
                 }
 
                 resultsDiv.innerHTML = html;
@@ -137,13 +199,21 @@
             }
         });
 
+        function summaryItem(label, value, colorCode) {
+            const v = value || 0;
+            let cls = "neutral";
+            if (colorCode) cls = v > 0 ? "gain" : v < 0 ? "loss" : "neutral";
+            return '<div class="summary-item"><div class="label">' + escapeHtml(label) + '</div>'
+                + '<div class="value ' + cls + '">' + formatCurrency(v) + '</div></div>';
+        }
+
         function formatCurrency(value) {
-            return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value);
+            return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value || 0);
         }
 
         function escapeHtml(text) {
             const div = document.createElement("div");
-            div.appendChild(document.createTextNode(text));
+            div.appendChild(document.createTextNode(String(text)));
             return div.innerHTML;
         }
     </script>
