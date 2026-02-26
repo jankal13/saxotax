@@ -187,8 +187,8 @@ def process_pdf(file_stream, config):
     options_pl = sum(t.get('realizedPL', 0) for t in closed if t.get('product') == 'StockOption')
     stocks_pl = sum(t.get('realizedPL', 0) for t in closed if t.get('product') == 'Stock')
 
-    commissions = costs.get('Commission', 0.0)
-    exchange_fees = costs.get('ExchangeFee', 0.0)
+    commissions = costs.get('CarryingCost', 0.0)
+    exchange_fees = costs.get('CustodyFee', 0.0)
 
     church = float(config.get('church', 0)) / 100
     fsa = float(config.get('fsa', 1000))
