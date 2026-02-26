@@ -39,7 +39,7 @@ def process_pdf(pdf_file):
     lines = full_text.split("\n")
     for line in lines:
         # Try to find lines with monetary amounts (German format: 1.234,56 or -1.234,56)
-        match = re.findall(r"-?[\d.]+,\d{2}", line)
+        match = re.findall(r"-?\d{1,3}(?:\.\d{3})*,\d{2}", line)
         if match:
             for amount_str in match:
                 amount = parse_number(amount_str)
@@ -51,6 +51,7 @@ def process_pdf(pdf_file):
                 {"line": line.strip(), "amounts": [parse_number(m) for m in match]}
             )
 
+    # total_losses is stored as negative values, so addition yields net result
     results["net_result"] = results["total_gains"] + results["total_losses"]
     return results
 
