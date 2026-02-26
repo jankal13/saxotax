@@ -1,0 +1,5 @@
+{
+    "chat.tools.terminal.autoApprove": {
+        "./my_env/bin/python": true
+    }
+}

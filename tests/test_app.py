@@ -5,6 +5,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from openpyxl import load_workbook
 
 import sys
 import os
@@ -89,6 +90,24 @@ class TestProcessPdfEmpty:
         assert taxes["totalTax"] == 0.0
         assert taxes["taxableBase"] == 0.0
 
+    def test_filing_info_is_present(self):
+        mock_pdf = _make_pdf_mock([])
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = process_pdf(io.BytesIO(b""), {"year": 2025})
+        assert "filingInfo" in result
+        assert isinstance(result["filingInfo"], list)
+        assert any(item.get("field") == "Gesamte Steuerlast" for item in result["filingInfo"])
+
+    def test_quality_checks_and_parse_stats_present(self):
+        mock_pdf = _make_pdf_mock([])
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = process_pdf(io.BytesIO(b""), {"year": 2025})
+
+        assert "qualityChecks" in result
+        assert isinstance(result["qualityChecks"], list)
+        assert "parseStats" in result
+        assert result["parseStats"]["lineCount"] == 0
+
 
 class TestProcessPdfTaxCalc:
     """Tax calculation logic without real PDF parsing."""
@@ -137,6 +156,84 @@ class TestProcessPdfTaxCalc:
         net_gains = opt_gains - used_prev
         assert used_prev == 1000.0
         assert net_gains == 2000.0
+
+    def test_debug_mode_adds_tax_debug_payload(self):
+        lines = [
+            "Transactions - 963303INET",
+            "26-Feb-2025  1234567890  Stock  AAPL  USD  Sell  CLOSE  10  150.00  NaN  1,500.00  1,500.00  -5  -5",
+        ]
+        mock_pdf = _make_pdf_mock(lines)
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = process_pdf(
+                io.BytesIO(b""),
+                {"year": 2025, "fsa": 1000, "church": 0, "prev_loss": 0, "debug": "true"},
+            )
+
+        assert "taxDebug" in result
+        assert result["taxDebug"]["intermediate"]["taxableBase"] == pytest.approx(500.0)
+        assert result["taxDebug"]["intermediate"]["totalTax"] == pytest.approx(result["taxes"]["totalTax"])
+
+    def test_parses_transaction_with_variable_section_spacing_and_stockoption_token(self):
+        lines = [
+            "Transactions  -  (963303INET),  EUR",
+            "18-Dec-2025 18-Dec-2025 6518102447 StockOption USD Buy CLOSE  1  0.060 0.8555  98.7  -6.88 -1.75  -1.76",
+        ]
+        mock_pdf = _make_pdf_mock(lines)
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = process_pdf(io.BytesIO(b""), {"year": 2025, "fsa": 1000, "church": 0, "prev_loss": 0})
+
+        assert len(result["transactions"]) == 1
+        tx = result["transactions"][0]
+        assert tx["product"] == "StockOption"
+        assert tx["tradeId"] == "6518102447"
+        assert tx["openClose"] == "CLOSE"
+
+    def test_non_eur_currency_is_supported_and_converted_when_rate_present(self):
+        lines = [
+            "Transactions  -  (963303INET),  EUR",
+            "Total  -  -  -  -  -  -  -  -  -  -  100.00  0.00  0.00  0.00",
+            "26-Feb-2025 26-Feb-2025 1234567890 StockOption TEST GBP Sell CLOSE  1  1.00 1.2000  100.00  120.00 -1.00  -1.00",
+        ]
+        mock_pdf = _make_pdf_mock(lines)
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = process_pdf(io.BytesIO(b""), {"year": 2025, "fsa": 0, "church": 0, "prev_loss": 0})
+
+        assert len(result["transactions"]) == 1
+        tx = result["transactions"][0]
+        assert tx["currency"] == "GBP"
+        assert tx["accountCurrency"] == "EUR"
+        assert tx["realizedPL"] == pytest.approx(100.0)
+        assert tx["realizedPLConverted"] == pytest.approx(120.0)
+        assert tx["realizedPLBase"] == pytest.approx(100.0)
+        assert result["optionsPL"] == pytest.approx(100.0)
+        assert result["currencySummary"]["baseCurrency"] == "EUR"
+        assert "GBP" in result["currencySummary"]["seenCurrencies"]
+        assert result["currencySummary"]["fxModeSelected"] == "raw"
+
+    def test_fx_mode_converted_override_uses_converted_values(self):
+        lines = [
+            "Transactions  -  (963303INET),  EUR",
+            "26-Feb-2025 26-Feb-2025 1234567890 StockOption TEST GBP Sell CLOSE  1  1.00 1.2000  100.00  120.00 -1.00  -1.00",
+        ]
+        mock_pdf = _make_pdf_mock(lines)
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = process_pdf(io.BytesIO(b""), {"year": 2025, "fsa": 0, "church": 0, "prev_loss": 0, "fx_mode": "converted"})
+
+        assert result["optionsPL"] == pytest.approx(120.0)
+        assert result["currencySummary"]["fxModeSelected"] == "converted"
+
+    def test_unconverted_foreign_currency_rows_are_reported(self):
+        lines = [
+            "Transactions  -  (963303INET),  EUR",
+            "26-Feb-2025 26-Feb-2025 1234567890 StockOption TEST USD Sell CLOSE  1  1.00 -  100.00  120.00 -1.00  -1.00",
+        ]
+        mock_pdf = _make_pdf_mock(lines)
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            result = process_pdf(io.BytesIO(b""), {"year": 2025, "fsa": 0, "church": 0, "prev_loss": 0})
+
+        assert result["currencySummary"]["unconvertedRows"] == 1
+        assert len(result["unconvertedTransactions"]) == 1
+        assert result["unconvertedTransactions"][0]["tradeId"] == "1234567890"
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +322,51 @@ class TestApiProcess:
         assert response.status_code == 500
         body = json.loads(response.data)
         assert "error" in body
+
+    def test_api_debug_flag_returns_tax_debug(self, client):
+        mock_pdf = _make_pdf_mock([])
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            data = {
+                "file": (io.BytesIO(b"%PDF-1.4"), "statement.pdf"),
+                "debug": "true",
+            }
+            response = client.post(
+                "/api/process", data=data, content_type="multipart/form-data"
+            )
+        assert response.status_code == 200
+        body = json.loads(response.data)
+        assert "taxDebug" in body
+
+    def test_export_endpoint_returns_xlsx(self, client):
+        mock_pdf = _make_pdf_mock([])
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            data = {"file": (io.BytesIO(b"%PDF-1.4"), "statement.pdf")}
+            response = client.post(
+                "/api/export", data=data, content_type="multipart/form-data"
+            )
+
+        assert response.status_code == 200
+        assert response.mimetype == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        assert "attachment" in response.headers.get("Content-Disposition", "")
+
+        wb = load_workbook(io.BytesIO(response.data))
+        assert "ElsterZuordnung" in wb.sheetnames
+        assert "ElsterKompakt" in wb.sheetnames
+        assert "UnconvertedFX" in wb.sheetnames
+
+    def test_export_csv_endpoint_returns_csv(self, client):
+        mock_pdf = _make_pdf_mock([])
+        with patch("pdfplumber.open", return_value=mock_pdf):
+            data = {"file": (io.BytesIO(b"%PDF-1.4"), "statement.pdf")}
+            response = client.post(
+                "/api/export/csv", data=data, content_type="multipart/form-data"
+            )
+
+        assert response.status_code == 200
+        assert response.mimetype == "text/csv"
+        csv_text = response.data.decode("utf-8-sig")
+        assert "SaxoTax Export" in csv_text
+        assert "Nicht konvertierte FX-Transaktionen" in csv_text
 
 
 # ---------------------------------------------------------------------------

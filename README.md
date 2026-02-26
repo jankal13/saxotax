@@ -6,6 +6,7 @@ A web application for calculating German capital-gains tax (*Abgeltungsteuer*) f
 
 - Upload a Saxo Bank PDF statement directly in the browser
 - Automatically parses closed **stock** and **stock-option** transactions
+- Supports mixed currencies (e.g. USD, EUR, GBP and other 3-letter ISO codes)
 - Identifies open positions and cash flows
 - Calculates German tax figures:
   - *Kapitalertragsteuer* (25 %)
@@ -26,13 +27,15 @@ A web application for calculating German capital-gains tax (*Abgeltungsteuer*) f
 ```bash
 git clone https://github.com/jankal13/saxotax.git
 cd saxotax
-pip install -r requirements.txt
+uv venv my_env
+source my_env/bin/activate
+uv pip install -r requirements.txt
 ```
 
 ## Running
 
 ```bash
-python app.py
+uv run app.py
 ```
 
 Then open [http://localhost:5000](http://localhost:5000) in your browser.
@@ -72,8 +75,49 @@ Accepts `multipart/form-data` with:
 | `church` | float | Church tax rate in % (default 0) |
 | `fsa` | float | *Freistellungsauftrag* in € (default 1000) |
 | `prev_loss` | float | Loss carry-forward from previous year in € (default 0) |
+| `debug` | bool/string | Include `taxDebug` with intermediate tax-calculation values (`true`, `1`, `yes`, `on`) |
 
-Returns JSON with fields `transactions`, `openPositions`, `cashFlows`, `costs`, `optionsPL`, `stocksPL`, `totalPL`, `tradingCosts`, and `taxes`.
+Returns JSON with fields `transactions`, `openPositions`, `cashFlows`, `costs`, `optionsPL`, `stocksPL`, `totalPL`, `tradingCosts`, `taxes`, `filingInfo`, `qualityChecks`, `parseStats`, `currencySummary`, and `unconvertedTransactions`.
+
+Currency notes:
+
+- `transactions[*].currency` keeps the original trade currency
+- `transactions[*].realizedPLBase` contains converted P/L (using `conversionRate` where available)
+- Aggregated tax totals (`optionsPL`, `stocksPL`, `totalPL`) use base-currency values
+- `unconvertedTransactions` lists foreign-currency rows without conversion rate (for manual review)
+
+FX validation mode:
+
+- Default `fx_mode=auto`: compares raw vs converted totals against the PDF `Total` line and selects the closer mode.
+- Optional overrides: `fx_mode=raw` or `fx_mode=converted` in API requests.
+
+`POST /api/export`
+
+Accepts the same `multipart/form-data` fields as `/api/process` and returns a single `.xlsx` report containing:
+
+- Overview
+- Transactions
+- Open positions
+- Cash flows
+- Costs
+- Tax filing help (`Steuerhilfe`)
+- Elster mapping help (`ElsterZuordnung`)
+- Compact ELSTER values (`ElsterKompakt`)
+- Quality checks (`Qualitaetschecks`)
+- Unresolved FX rows (`UnconvertedFX`)
+
+`POST /api/export/csv`
+
+Accepts the same `multipart/form-data` fields as `/api/process` and returns a UTF-8 CSV report (`;` separated) with overview, transactions, filing help, and unresolved FX rows.
+
+## Data Privacy Note
+
+Generated export files can contain sensitive financial data. By default, repository rules ignore generated report artifacts:
+
+- `upload/SaxoTax_Report_*.xlsx`
+- `upload/SaxoTax_Report_*.csv`
+
+This helps prevent accidental commits of personal report data.
 
 ## Running Tests
 
@@ -86,12 +130,15 @@ pytest
 
 ```
 saxotax/
-├── app.py            # Flask application & PDF parsing logic
-├── requirements.txt  # Python dependencies
+├── app.py                            # Flask application
+├── requirements.txt                  # Python dependencies
 ├── templates/
-│   └── index.html    # Single-page frontend
+│   └── index.html                    # Single-page frontend
+├── upload/                           # Folder for your upload
+│   └── SaxoTax_Report_preview.csv    # Example file in CSV Format
+│   └── SaxoTax_Report_preview.xlsx   # Example file in XLSX Format
 └── tests/
-    └── test_app.py   # Unit & integration tests
+    └── test_app.py                   # Unit & integration tests
 ```
 
 ## Disclaimer

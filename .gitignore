@@ -211,3 +211,7 @@ __marimo__/
 
 # Environment files
 *.env
+
+# Generated report exports (can contain sensitive financial data)
+upload/SaxoTax_Report_*.xlsx
+upload/SaxoTax_Report_*.csv
