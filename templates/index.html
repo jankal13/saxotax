@@ -4,8 +4,148 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SaxoTax</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: Arial, sans-serif; background: #f5f5f5; color: #333; }
+        header { background: #1a237e; color: #fff; padding: 1rem; text-align: center; }
+        main { max-width: 700px; margin: 2rem auto; padding: 0 1rem; }
+        #upload-section { background: #fff; border-radius: 8px; padding: 2rem; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        #upload-section h2 { margin-bottom: 1rem; }
+        .upload-label { display: inline-block; padding: 0.75rem 1.5rem; background: #1a237e; color: #fff; border-radius: 4px; cursor: pointer; font-size: 1rem; }
+        .upload-label:hover { background: #283593; }
+        #pdf-upload { display: none; }
+        #progress-section { background: #fff; border-radius: 8px; padding: 2rem; margin-top: 1rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .progress-bar { background: #e0e0e0; border-radius: 4px; height: 24px; overflow: hidden; }
+        #progress-fill { background: #1a237e; height: 100%; width: 0%; transition: width 0.3s; }
+        #progress-text { display: block; text-align: center; margin-top: 0.5rem; font-weight: bold; }
+        #status-text { text-align: center; margin-top: 0.5rem; color: #666; }
+        #loading-spinner { text-align: center; margin-top: 1rem; }
+        #loading-spinner p { font-style: italic; color: #666; }
+        #results { background: #fff; border-radius: 8px; padding: 2rem; margin-top: 1rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .summary { margin-bottom: 1rem; }
+        .summary span { font-weight: bold; }
+        .gain { color: #2e7d32; }
+        .loss { color: #c62828; }
+        table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+        th, td { padding: 0.5rem; text-align: left; border-bottom: 1px solid #e0e0e0; }
+        th { background: #f5f5f5; }
+        .error-msg { color: #c62828; font-weight: bold; text-align: center; margin-top: 1rem; }
+    </style>
 </head>
 <body>
-    <h1>SaxoTax - Tax Calculator for Saxo Bank</h1>
+    <header>
+        <h1>SaxoTax (Python Backend)</h1>
+    </header>
+
+    <main>
+        <section id="upload-section">
+            <h2>Saxo Bank PDF hochladen</h2>
+            <label class="upload-label" for="pdf-upload">&#x2B06; PDF auswählen</label>
+            <input type="file" id="pdf-upload" accept=".pdf">
+        </section>
+
+        <section id="progress-section" style="display:none;">
+            <div class="progress-bar">
+                <div id="progress-fill"></div>
+            </div>
+            <span id="progress-text">0%</span>
+            <div id="status-text"></div>
+        </section>
+    </main>
+
+    <div id="loading-spinner" style="display:none;">
+        <p>PDF wird analysiert...</p>
+    </div>
+
+    <div id="results" style="display:none;"></div>
+
+    <script>
+        document.getElementById("pdf-upload").addEventListener("change", async function (e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const progressSection = document.getElementById("progress-section");
+            const progressFill = document.getElementById("progress-fill");
+            const progressText = document.getElementById("progress-text");
+            const statusText = document.getElementById("status-text");
+            const spinner = document.getElementById("loading-spinner");
+            const resultsDiv = document.getElementById("results");
+
+            // Reset and show progress
+            progressSection.style.display = "block";
+            progressFill.style.width = "0%";
+            progressText.textContent = "0%";
+            statusText.textContent = "Datei wird hochgeladen...";
+            spinner.style.display = "block";
+            resultsDiv.style.display = "none";
+            resultsDiv.innerHTML = "";
+
+            // Visual milestone: upload starting
+            progressFill.style.width = "30%";
+            progressText.textContent = "30%";
+
+            const formData = new FormData();
+            formData.append("file", file);
+
+            try {
+                progressFill.style.width = "60%";
+                progressText.textContent = "60%";
+                statusText.textContent = "PDF wird verarbeitet...";
+
+                const response = await fetch("/api/process", {
+                    method: "POST",
+                    body: formData,
+                });
+
+                progressFill.style.width = "100%";
+                progressText.textContent = "100%";
+                statusText.textContent = "Fertig!";
+                spinner.style.display = "none";
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    resultsDiv.innerHTML = '<p class="error-msg">' + escapeHtml(data.error || "Unbekannter Fehler") + "</p>";
+                    resultsDiv.style.display = "block";
+                    return;
+                }
+
+                let html = '<h2>Ergebnisse</h2>';
+                html += '<div class="summary">';
+                html += '<p>Gewinne: <span class="gain">' + formatCurrency(data.total_gains) + "</span></p>";
+                html += '<p>Verluste: <span class="loss">' + formatCurrency(data.total_losses) + "</span></p>";
+                html += "<p>Netto: <span>" + formatCurrency(data.net_result) + "</span></p>";
+                html += "</div>";
+
+                if (data.transactions && data.transactions.length > 0) {
+                    html += "<table><thead><tr><th>Zeile</th><th>Beträge</th></tr></thead><tbody>";
+                    data.transactions.forEach(function (t) {
+                        html += "<tr><td>" + escapeHtml(t.line) + "</td><td>" + t.amounts.map(formatCurrency).join(", ") + "</td></tr>";
+                    });
+                    html += "</tbody></table>";
+                }
+
+                resultsDiv.innerHTML = html;
+                resultsDiv.style.display = "block";
+            } catch (err) {
+                spinner.style.display = "none";
+                progressFill.style.width = "0%";
+                progressText.textContent = "0%";
+                statusText.textContent = "";
+                resultsDiv.innerHTML = '<p class="error-msg">Netzwerkfehler: ' + escapeHtml(err.message) + "</p>";
+                resultsDiv.style.display = "block";
+            }
+        });
+
+        function formatCurrency(value) {
+            return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(value);
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement("div");
+            div.appendChild(document.createTextNode(text));
+            return div.innerHTML;
+        }
+    </script>
 </body>
 </html>
